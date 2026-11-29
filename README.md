@@ -126,7 +126,7 @@ mid-walk insert in `test/integration/pagination.test.ts`.
 ## Quickstart
 
 ```bash
-# Prerequisites: Docker, pnpm, Node 20+, curl, jq
+# Prerequisites: Docker, pnpm 11, Node 22+, curl, jq
 
 git clone https://github.com/Abhishek-ro/Webhook-Delivery-Engine.git
 cd Webhook-Delivery-Engine
