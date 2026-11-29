@@ -203,7 +203,7 @@ Receivers must verify with constant-time compare and reject timestamps older tha
 
 **Success:** any 2xx within 10 s. Everything else (3xx included — we do not follow
 redirects) is a failed attempt and retries on the jittered schedule
-10s → 30s → 2m → 10m → 1h, then DLQ.
+10s → 30s → 2m → 10m (5 attempts in total), then DLQ.
 
 **Receiver obligations (document in client-facing README):**
 - Return 2xx fast; do heavy work async. >10 s = timeout = retry = duplicate.

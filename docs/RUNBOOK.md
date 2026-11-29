@@ -100,9 +100,11 @@ in `docker-compose.yml` (pgbouncer service, `DEFAULT_POOL_SIZE` env var) and res
 
 ### "High FAILED count, deliveries cycling"
 
-The system will retry automatically (up to 5 attempts, exponential backoff). No action
-needed unless the receiver is confirmed broken for > 1 hour — in that case the last retry
-at backoff slot 5 (3 600 s = 1 h) will DLQ the delivery.
+The system will retry automatically (up to 5 attempts, exponential backoff). A delivery
+goes to the DLQ after its 5th failed attempt, roughly 6 to 13 minutes after the first one
+(waits of about 10 s, 30 s, 2 min and 10 min, each jittered). If the circuit breaker opens,
+it happens sooner, because breaker skips use up attempts too. If the receiver is broken
+for longer than that, expect DLQ entries and retry them once it is back.
 
 To inspect what the receiver is returning:
 ```bash

@@ -124,7 +124,7 @@ without 4 real HTTP calls. This explains:
 
 1. Only 402 DELIVERED (most retries hit the open circuit, not the receiver)
 2. DLQ entries with fewer than 5 HTTP attempts (circuit slots burned the budget)
-3. 26,692 FAILED still in exponential backoff (10 s → 30 s → 2 min → 10 min → 60 min)
+3. 26,692 FAILED still in exponential backoff (10 s → 30 s → 2 min → 10 min between attempts)
 
 **Design note:** `CIRCUIT_OPEN` consuming the retry budget is a trade-off. It prevents
 hammering an unhealthy endpoint but causes earlier DLQ promotion under sustained failures.

@@ -28,7 +28,7 @@ Webhook delivery looks simple until you need to handle:
 - **Crash between persist and enqueue** — event saved but job lost. Fixed by the outbox reconciler.
 - **Two workers racing on the same retry** — fixed by a per-delivery Redis lock with heartbeat.
 - **Client sends the same event twice** — fixed by idempotency enforced in both Redis and Postgres.
-- **Receiver is down for an hour** — fixed by exponential backoff (10 s → 30 s → 2 min → 10 min → 1 h) and a dead-letter queue.
+- **Receiver is down for a while** — fixed by exponential backoff (10 s → 30 s → 2 min → 10 min, 5 attempts in total) and a dead-letter queue you can retry from once the receiver is back.
 - **pgBouncer in transaction mode** — no advisory locks, no `SET` commands, no session state. All synchronisation goes through application-level Redis locks and Lua scripts.
 
 ---

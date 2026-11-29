@@ -117,7 +117,7 @@ new Worker('webhook-delivery', processor, {
   concurrency: 50,
   lockDuration: 90_000,      // > max HTTP timeout + tx time; BullMQ's own job lock
   stalledInterval: 30_000,
-  maxStalledCount: 1,        // stall twice → BullMQ fails the job → our backoff applies
+  maxStalledCount: 1,        // stall twice → BullMQ fails the job outright, no retry (see docs/FAILURE_MODES.md)
   settings: {
     backoffStrategy: (attemptsMade: number) => {
       const base = [10_000, 30_000, 120_000, 600_000, 3_600_000][attemptsMade - 1];
@@ -240,7 +240,7 @@ CREATE INDEX idx_transitions_brin ON delivery_transitions USING brin (created_at
 | 3 | Duplicate event POST | Redis SETNX rejects in ~1ms; if Redis lost the key (restart, TTL), `ON CONFLICT` on `uq_events_client_idem` catches it. Same `event_id` returned both ways. | Two layers; DB layer is authoritative. |
 | 4 | Worker crashes mid-delivery | BullMQ job lock expires → stalled checker re-queues the job → another worker picks it up, acquires `wh:lock` (old one expired via TTL), re-reads status. If the HTTP call actually landed but we died before recording: status is still `DELIVERING`, worker re-sends. **This is the at-least-once duplicate window** — receivers dedupe on `X-Webhook-Id`. | No lost deliveries; bounded, documented duplicate window. |
 | 5 | HTTP call outlives the Redis lock | Heartbeat extends the lock every 20s via `extend_lock.lua`. If extension fails (token mismatch — we lost it), abort, record outcome `LOCK_LOST`, throw for retry. | Never write a DELIVERED status with a lock you don't hold. |
-| 6 | Endpoint returns 5xx / times out | Attempt row recorded, status `FAILED`, throw → BullMQ backoff (10s→30s→2m→10m→1h, jittered). | Standard retry path. |
+| 6 | Endpoint returns 5xx / times out | Attempt row recorded, status `FAILED`, throw → BullMQ backoff (10s→30s→2m→10m, jittered; the 5th failure goes to the DLQ). | Standard retry path. |
 | 7 | Endpoint down hard | Circuit breaker opens after 20 failures/5min → subsequent attempts fail fast (`CIRCUIT_OPEN`) without burning worker time or sockets. Half-open after 60s = single SETNX-elected probe; probe failure re-opens immediately (see §4 lifecycle). | Failed-fast attempts still consume retry slots → eventually DLQ, which is correct for a dead endpoint. |
 | 8 | All 5 attempts exhausted | `failed` handler: transition `→ DLQ`, add to `webhook-dlq` queue, fire alert hook (structured log always; alert webhook if configured — alert webhook failures are logged and dropped, never retried, to avoid recursive meta-delivery). | DLQ is terminal-until-human. Manual retry resets the budget under a new jobId. |
 | 9 | Redis dies | Ingestion still persists to Postgres (idempotency via DB constraint) but can't enqueue → `enqueued=false` accumulates. When Redis returns, reconciler drains the backlog. Workers idle harmlessly. | Degraded throughput, zero data loss. |

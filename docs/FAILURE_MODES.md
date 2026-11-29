@@ -6,8 +6,9 @@ Every claim below points at a test file in this repo. Where I did **not** test s
 
 ## The guarantee
 
-- **At-least-once.** Every event the API accepts (202) ends up either `DELIVERED` or in the DLQ. It is never silently dropped.
-- **Not exactly-once.** If a request goes out and we never see the answer, we can't know if the receiver processed it. So we send again. That's the Two Generals' Problem and no sender-side trick gets around it.
+- **At-least-once.** Every event the API accepts (202) ends up either `DELIVERED` or in the DLQ, as long as Redis keeps its data and no job stalls twice. Outside those two conditions a delivery can get stuck. Both are in [Known limits](#known-limits).
+- **Only accepted events are covered.** A `429` is a rejected request the client can retry. It is not a lost event.
+- **Not exactly-once.** If a request goes out and we never see the answer, we can't know if the receiver processed it. A lost ack looks exactly like a lost request, so the sender can't tell them apart. So we send again.
 - **Duplicates are expected, and receivers can dedupe.** Every attempt for a delivery carries the same `X-Webhook-Id` (the delivery id). Receivers should use it as their dedupe key.
 
 ## How the tests run
@@ -60,6 +61,7 @@ Every claim below points at a test file in this repo. Where I did **not** test s
 **What happens:**
 - BullMQ's job lock expires and the stalled-job checker puts the job back on the queue.
 - A new worker picks it up and re-reads the delivery status before doing anything.
+- The worker allows one stall per job (`maxStalledCount: 1`). If the same job stalls a second time, BullMQ fails it outright and does not run it again. That case is not handled, see [Known limits](#known-limits).
 
 **Proof:** `test/integration/worker-kill.test.ts` - two workers, endpoint that takes 8s to answer, `docker kill` on one worker about 2s in. The other worker finishes the delivery within 45s.
 
@@ -92,8 +94,9 @@ Every claim below points at a test file in this repo. Where I did **not** test s
 ## 7. Receiver returns 5xx or times out
 
 **What happens:**
-- Delivery goes to `FAILED` and is retried with jittered backoff. Base waits are 10s, 30s, 2m, 10m, 1h, and each real wait is a random point between half the base and the full base.
-- 5 attempts total, then DLQ.
+- Delivery goes to `FAILED` and is retried with jittered backoff. The waits after attempts 1 to 4 are based on 10s, 30s, 2m and 10m, and each real wait is a random point between half the base and the full base.
+- 5 attempts total. The 5th failure goes straight to the DLQ, so there is no wait after it. The config list also has a 1h value, but it is never reached: the number of attempts is the length of that list.
+- So a delivery that keeps failing reaches the DLQ roughly 6 to 13 minutes after its first attempt.
 
 **Proof:** `test/integration/retry.test.ts` - endpoint fails twice then recovers. The attempt gaps land inside the expected jitter windows (5-10s, then 15-30s).
 
@@ -105,7 +108,8 @@ Every claim below points at a test file in this repo. Where I did **not** test s
 - 20 failures within 5 minutes opens the breaker for that endpoint.
 - While open, attempts are recorded as `CIRCUIT_OPEN` and never touch the endpoint.
 - After 60s one probe request is allowed (the probe is elected with a Redis `SET NX`). Success closes the breaker. A failed probe re-opens it immediately.
-- **Trade-off:** `CIRCUIT_OPEN` attempts use up the same 5-attempt budget. Under a long outage, deliveries reach the DLQ sooner than they would with plain retries. I left it this way on purpose and wrote it down in [LOADTEST.md](../LOADTEST.md).
+- **Trade-off:** `CIRCUIT_OPEN` attempts use up the same 5-attempt budget as real HTTP attempts. That is intended (see ARCHITECTURE.md), but it has a cost: under a long outage, deliveries reach the DLQ sooner, and some get there with fewer than 5 real HTTP calls. The abuse run showed exactly that.
+- The alternative is to not count breaker skips as attempts. Deliveries would then wait out the outage instead of going to the DLQ early, but they could sit in the queue for as long as the endpoint stays down. I haven't changed it. The observation is in [LOADTEST.md](../LOADTEST.md).
 
 **Proof:**
 - `test/integration/breaker.test.ts` - 20 failures open the breaker, `CIRCUIT_OPEN` attempts never reach the endpoint, a good probe closes it; and a failed probe re-opens it right away.
@@ -159,7 +163,7 @@ Every claim below points at a test file in this repo. Where I did **not** test s
 **Ingest backpressure:**
 - When queued + delayed jobs go past 50,000, the API sheds new events with `429` instead of building an unbounded backlog. It resumes `202` once the queue drains.
 - `test/integration/backpressure.test.ts` covers shedding and resuming.
-- This is also what you see in the load test: at 2,000 virtual users on one laptop, about 70% of requests got a 429 (see [LOADTEST.md](../LOADTEST.md)).
+- This is also what you see in the baseline load test (2,000 virtual users, 15 minutes, one laptop): about 70% of requests got a 429 (see [LOADTEST.md](../LOADTEST.md)). Those events were never accepted, so they are outside the delivery guarantee. The "zero loss" result from that run means every accepted event was delivered.
 
 ---
 
@@ -183,7 +187,9 @@ Things I know are not covered, or not solved.
 - **Worker kill is tested mid-request, not after the 200.** `worker-kill.test.ts` kills the worker while the call is in flight. There is no test that kills it in the tiny window after the receiver answered 200 but before we wrote `DELIVERED`. The design says that window produces a resend. I haven't forced it in a test.
 - **The freeze test leans on invariants.** I can't predict which timer fires first when a frozen worker resumes (see #5), so the test checks the outcome, not the order.
 - **Postgres death isn't chaos-tested** (see #11).
-- **Redis losing its data isn't covered.** Redis runs with append-only persistence, and the chaos test restarts the same container, so data survives. If Redis came back empty, jobs already sitting in the queue would be gone. The reconciler only looks at rows marked `enqueued=false`, so it wouldn't re-queue those. Not handled, not tested.
+- **Redis losing its data isn't covered.** Redis runs with append-only persistence, and the chaos test restarts the same container, so data survives. Even with persistence, a hard crash can lose about the last second of writes. If Redis came back empty, jobs already sitting in the queue would be gone. The reconciler only looks at rows marked `enqueued=false`, so it wouldn't re-queue those. Not handled, not tested.
+- **A job that stalls twice can leave a delivery stuck.** The worker uses `maxStalledCount: 1`. If the same job stalls a second time, BullMQ fails it without running it and without a retry. The DLQ handler only acts once all 5 attempts are used, so it ignores this, and the delivery is left unfinished (typically `DELIVERING`) with no job. The reconciler doesn't look at it. Audit invariant I4 is what would flag it. I found this by reading the code and BullMQ's source, and there is no test for it.
+- **One possible fix for both of the above:** have the reconciler also sweep unfinished deliveries that have no job in the queue. I haven't built that.
 - **Single Redis, single Postgres.** No failover for either.
-- **Load tests are not chaos tests.** The 2,000-VU baseline run is about throughput and saturation, not failure injection. On a single laptop the API saturates well below 100 VUs: ingest p95 was 10.86s and only about 30% of requests were accepted. The numbers are in [LOADTEST.md](../LOADTEST.md).
+- **Load tests are not chaos tests.** The 2,000-VU baseline run (15 minutes, one laptop) is about throughput and saturation, not failure injection. On a single laptop the API saturates well below 100 VUs: in that run ingest p95 was 10.86s and only about 30% of requests were accepted. All load numbers in this doc come from that run and are defined in [LOADTEST.md](../LOADTEST.md).
 - **Chaos tests are not in CI.** They need to kill and pause containers and run serially, so right now I run them by hand.
