@@ -286,3 +286,4 @@ See [`docs/RUNBOOK.md`](docs/RUNBOOK.md) for the on-call crib sheet.
 | [`SCHEMA.md`](SCHEMA.md) | Postgres schema, indexes, Redis key patterns, Lua scripts |
 | [`LOADTEST.md`](LOADTEST.md) | Load test methodology + results |
 | [`docs/RUNBOOK.md`](docs/RUNBOOK.md) | On-call crib sheet |
+| [`docs/FAILURE_MODES.md`](docs/FAILURE_MODES.md) | What breaks, what the system does, and which test proves it |
