@@ -20,17 +20,11 @@ pnpm-debug.log*
 # Coverage
 coverage/
 
-# Tests
-test/
-vitest.config.ts
-vitest.*.config.ts
-
 # Load test outputs
 loadtest/*.json
 loadtest/results/
 
-# Documentation
-*.md
+# LaTeX (personal resume files)
 *.tex
 
 # npm lock (project uses pnpm)
