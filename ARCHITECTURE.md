@@ -247,7 +247,7 @@ CREATE INDEX idx_transitions_brin ON delivery_transitions USING brin (created_at
 | 10 | Postgres dies | API returns 503 immediately. Workers fail their re-read step and throw → retries later. **No ack without durability, ever.** | The one dependency we refuse to operate without. |
 | 11 | Retrying an already-DELIVERED job (stall edge, manual mistake) | Worker's post-lock status re-read sees `DELIVERED` → no-op, ack. | Idempotent retry guarantee, enforced at the worker, not the queue. |
 
-Every row in this table maps to a chaos test in the failure-simulation harness (see PLAN.md week 2) — documented *and* testable.
+Every row in this table maps to a chaos test in the failure-simulation harness — documented *and* testable.
 
 ---
 

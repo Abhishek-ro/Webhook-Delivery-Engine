@@ -182,7 +182,7 @@ baseline showing p95 = 10 860 ms at 2 000 VUs. On this single-laptop Docker envi
 the saturation point (p95 crossing 500 ms) is below 100 VUs. At 4 000 VUs, throughput
 collapsed to ~17 req/s globally.
 
-Per-bucket p95 values are available in `loadtest/saturation-result.json`
+Per-bucket p95 values come from the raw k6 output, which isn't committed (too large). Re-run `make loadtest-saturation` to regenerate them.
 (tagged by `vu_bucket`: 0500 / 1000 / 2000 / 3000 / 4000).
 
 ---

@@ -9,6 +9,18 @@ all running in Docker Compose with a full chaos + load test suite.
 
 ---
 
+## Results
+
+Load tested on a single laptop with k6, baseline run at 2,000 VUs. Full methodology in [LOADTEST.md](LOADTEST.md).
+
+| Metric | Result |
+|---|---|
+| Events accepted | 66,484 (the rest got 429 backpressure by design) |
+| Delivered (`DELIVERED` rows in Postgres) | 66,485, nothing lost |
+| Delivery lag (ingest to delivered) | p50 373 ms, p95 1.49 s |
+| Ingest latency | p95 10.86 s at 2,000 VUs (single laptop, saturates below 100 VUs) |
+| Sustained throughput | ~70 accepted events/sec |
+
 ## Why this exists
 
 Webhook delivery looks simple until you need to handle:
@@ -116,8 +128,8 @@ mid-walk insert in `test/integration/pagination.test.ts`.
 ```bash
 # Prerequisites: Docker, pnpm, Node 20+
 
-git clone <repo-url>
-cd webhookDelivery
+git clone https://github.com/Abhishek-ro/Webhook-Delivery-Engine.git
+cd Webhook-Delivery-Engine
 
 # Boot the full stack (API + worker × 2 + reconciler + postgres + redis + pgbouncer + dashboard)
 make up
@@ -207,7 +219,7 @@ function verify(secret: string, timestamp: string, rawBody: string, sig: string)
 ```bash
 make test           # unit + integration tests (vitest)
 make chaos          # chaos suite (kill worker, pause Redis, etc.)
-make chaos-loop     # 10 consecutive chaos runs — the Week 2 exit gate
+make chaos-loop     # 10 consecutive chaos runs
 ```
 
 The integration tests require the Docker stack (`make up && make migrate` first).
