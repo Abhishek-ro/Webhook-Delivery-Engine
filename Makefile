@@ -223,4 +223,3 @@ loadtest-expectation:
 loadtest-pools:
 	PGBOUNCER_URL=postgres://webhooks:webhooks@localhost:5432/pgbouncer \
 	bash scripts/show-pools.sh
-                                                                     

@@ -16,7 +16,7 @@ Load tested on a single laptop with k6, baseline run at 2,000 VUs. Full methodol
 | Metric | Result |
 |---|---|
 | Events accepted | 66,484 (the rest got 429 backpressure by design) |
-| Delivered (`DELIVERED` rows in Postgres) | 66,485, nothing lost |
+| Delivered (`DELIVERED` rows in Postgres) | 66,485 (66,484 accepted + 1 pre-flight event), nothing lost |
 | Delivery lag (ingest to delivered) | p50 373 ms, p95 1.49 s |
 | Ingest latency | p95 10.86 s at 2,000 VUs (single laptop, saturates below 100 VUs) |
 | Sustained throughput | ~70 accepted events/sec |
@@ -126,7 +126,7 @@ mid-walk insert in `test/integration/pagination.test.ts`.
 ## Quickstart
 
 ```bash
-# Prerequisites: Docker, pnpm, Node 20+
+# Prerequisites: Docker, pnpm, Node 20+, curl, jq
 
 git clone https://github.com/Abhishek-ro/Webhook-Delivery-Engine.git
 cd Webhook-Delivery-Engine
@@ -152,8 +152,7 @@ curl -sf -X POST http://localhost:3000/v1/events \
   -d "{\"client_id\":\"demo\",\"event_type\":\"payment.completed\",\"payload\":{\"amount\":100},\"endpoint_id\":\"$EP\"}" \
   | jq .
 
-# Watch it deliver
-open http://localhost:8080
+# Watch it deliver in the dashboard: http://localhost:8080
 
 # Or check the transition chain in the terminal
 make demo
@@ -223,7 +222,7 @@ make chaos-loop     # 10 consecutive chaos runs
 ```
 
 The integration tests require the Docker stack (`make up && make migrate` first).
-The chaos suite uses `dockerode` to kill/pause/restart containers mid-flight and
+The chaos suite shells out to `docker compose` (via `execa`) to kill/pause/restart containers mid-flight and
 asserts database invariants after each scenario.
 
 ---
@@ -265,7 +264,7 @@ migrations/     node-pg-migrate SQL files
 test/
   unit/         Pure function tests
   integration/  Tests that hit real Postgres + API
-  chaos/        Dockerode-based fault injection tests
+  chaos/        docker compose-based fault injection tests
 loadtest/       k6 scripts (baseline, abuse, saturation) + shared lib
 scripts/        SQL analysis + shell utilities
 ```
